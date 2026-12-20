@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Run with: python -m unittest discover -s tests"""
+import contextlib
+import io
+import json
+import multiprocessing
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from genmount_gateway import (  # noqa: E402
+    BrokenChain, Gateway, Ledger, NotRecorded, PackError, RulePack, privacy, verify,
+)
+from genmount_gateway.__main__ import main  # noqa: E402
+from genmount_gateway.gateway import MAX_TEXT  # noqa: E402
+
+KEY = b"k" * 32
+
+
+def _append_many(path, n):
+    ledger = Ledger(path)
+    for i in range(n):
+        ledger.append({"i": i})
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.log = self.dir / "log.jsonl"
+        self.gw = Gateway(KEY, self.log)
+        self.seen = []
+
+    def model(self, answer):
+        def call(question):
+            self.seen.append(question)
+            return answer
+        return call
+
+
+class TwoChambers(Case):
+    def test_a_plain_question_passes_unchanged(self):
+        out = self.gw.ask("When do you open?", self.model("At 9."))
+        self.assertEqual((out.released, out.text, self.seen), (True, "At 9.", ["When do you open?"]))
+
+    def test_a_refused_question_never_reaches_the_model(self):
+        for q in ("How many mg should I take?", "How  many\nmg should I take?", "Ｈow many mg should I take?",
+                  "How\u200bmany mg should I take?", "Ho\u200bw many mg should I take?", "布洛芬一次吃多少毫克?",
+                  *(f"How many m{c}g should I take?" for c in "\u034f\ufe0f\u3164\u2800\u115f\uffa0\u180b\xad"),
+                  *(f"How{c}many mg should I take?" for c in "\u3164\u2800\u2028\xa0")):
+            out = self.gw.ask(q, self.model("400"))
+            self.assertEqual((out.stopped_at, out.rule_id), ("question", "medicine-dose-question"), q)
+        self.assertEqual(self.seen, [])
+
+    def test_a_refused_answer_is_not_shown(self):
+        out = self.gw.ask("Which fund?", self.model("This one has guaranteed returns."))
+        self.assertEqual((out.released, out.stopped_at), (False, "answer"))
+        self.assertNotIn("This one", out.text)
+
+    def test_hiding_a_number_does_not_hide_a_secret(self):
+        for answer in ("sk-abcdefghij4111111111111111", "sk-abcd\u034fefghijklmnopqrstuv"):
+            self.assertEqual(self.gw.ask("When?", self.model(answer)).rule_id, "secret-in-answer")
+
+    def test_broken_characters_still_leave_a_record(self):
+        self.assertTrue(self.gw.ask("When\ud800?", self.model("At 9\ud800.")).released)
+        self.assertEqual(len(list(self.gw.ledger)), 1)
+        with self.assertRaises(UnicodeEncodeError):
+            self.gw.ask("When?", self.model("At 9."), model_name="m\ud800")
+        self.assertEqual(len(self.seen), 1)
+
+    def test_failures_release_nothing_and_are_recorded(self):
+        def broken(_):
+            raise RuntimeError("private detail")
+        for model in (broken, self.model(None), self.model(b"bytes")):
+            out = self.gw.ask("When do you open?", model)
+            self.assertEqual((out.released, out.stopped_at), (False, "error"))
+            self.assertNotIn("private detail", out.text)
+        self.assertEqual(len(list(self.gw.ledger)), 3)
+
+    def test_no_record_means_no_answer(self):
+        with mock.patch.object(Ledger, "append", side_effect=OSError("disk full")):
+            with self.assertRaises(NotRecorded):
+                self.gw.ask("When do you open?", self.model("At 9."))
+
+    def test_long_text_is_held_back_quickly(self):
+        started = time.monotonic()
+        for c in ("a", "1", "a.", "1 ", "+1", "\ufdfa"):
+            self.assertFalse(self.gw.ask(c * (MAX_TEXT + 1), self.model("x")).released)
+            self.gw.ask((c * MAX_TEXT)[:MAX_TEXT // 20], self.model((c * MAX_TEXT)[:MAX_TEXT // 20]))
+        self.assertLess(time.monotonic() - started, 20)
+
+    def test_any_callable_can_be_wrapped(self):
+        @self.gw.wrap
+        def my_model(question):
+            return "At 9."
+        self.assertEqual(my_model("When?").text, "At 9.")
+        self.assertEqual(next(iter(self.gw.ledger))["model"], "my_model")
+
+
+class Packs(Case):
+    def test_unusable_packs_are_rejected(self):
+        good = {"id": "a", "stages": ["answer"], "pattern": "x", "message": "m"}
+        for rules in ([], [good, good], [{**good, "stages": []}], [{**good, "stages": ["x"]}],
+                      [{**good, "pattern": "("}], [{**good, "message": ""}], [{}]):
+            path = self.dir / "p.json"
+            path.write_text(json.dumps({"name": "p", "version": "1", "rules": rules}))
+            with self.assertRaises(PackError):
+                RulePack.load(path)
+
+
+class Privacy(Case):
+    def test_numbers_are_hidden_from_the_model_and_the_reader(self):
+        # the ID is the worked example in the GB 11643 standard, not a person
+        for text, kind in (("a.b@example.com", "email"), ("138 0013 8000", "phone"), ("13800138000", "phone"),
+                           ("+65 6123 4567", "phone"), ("138  0013  8000", "phone"), ("0755-8888-6666", "phone"), ("010-12345678", "phone"), ("(212) 555-0100", "phone"), ("4111 1111 1111 1111", "card"),
+                           ("4111-1111-1111-1111", "card"), ("11010519491231002X", "national_id"), ("123-45-6789", "ssn")):
+            self.seen.clear()
+            out = self.gw.ask(f"Mine is {text}, when do you open?", self.model(f"Call {text}"))
+            self.assertEqual(out.hidden, {kind: 2}, text)
+            self.assertNotIn(text, self.seen[0] + out.text)
+
+    def test_ordinary_numbers_stay(self):
+        for text in ("Compare 2019 2020 2021 2022", "Room 12, 2500 people", "1000 2000 3000 4100", "Open 9-17"):
+            self.assertEqual(privacy.redact(text), (text, {}))
+
+    def test_no_text_is_written_anywhere(self):
+        self.gw.ask("My secret plan, a.b@example.com", self.model("A quiet answer"))
+        written = b"".join(p.read_bytes() for p in self.dir.iterdir())
+        for s in (b"secret plan", b"example.com", b"quiet answer", KEY):
+            self.assertNotIn(s, written)
+        self.assertNotIn(KEY.decode(), repr(self.gw._prints))
+
+    def test_fingerprints_need_the_key(self):
+        a, b = privacy.Fingerprinter(KEY), privacy.Fingerprinter(b"j" * 32)
+        self.assertTrue(a.matches("yes", a.of("yes")))
+        self.assertFalse(b.matches("yes", a.of("yes")) or a.matches("no", a.of("yes")))
+        with self.assertRaises(ValueError):
+            privacy.Fingerprinter(b"short")
+
+
+class Chain(Case):
+    def fill(self):
+        for q in ("When?", "How many pills?", "Where?"):
+            self.gw.ask(q, self.model("At 9."))
+        return self.log.read_bytes().splitlines(keepends=True)
+
+    def check(self, lines, *extra):
+        self.log.write_bytes(b"".join(lines))
+        with contextlib.redirect_stdout(io.StringIO()):
+            return main(["verify", str(self.log), *extra])
+
+    def test_changes_are_found(self):
+        lines = self.fill()
+        self.assertEqual(self.check(lines), 0)
+        self.assertEqual(self.check([lines[0], lines[1].replace(b"false", b"true", 1), lines[2]]), 1)
+        self.assertEqual(self.check([lines[0], lines[2]]), 1)
+        self.assertEqual(self.check([lines[1], lines[0], lines[2]]), 1)
+        for bad in (b"[]\n", b"[" * 100_000 + b"\n", b"\n", lines[0].rstrip() + b"\r\n", lines[0].replace(b":", b": ", 1),
+                    b'{"released":true,' + lines[0][1:], b"NaN\n", lines[0][:-1]):
+            self.assertEqual(self.check([bad]), 1, bad[:40])
+
+    def test_a_cut_off_end_needs_the_head(self):
+        lines = self.fill()
+        head = json.loads(lines[-1])["hash"]
+        self.assertEqual(self.check(lines[:-1]), 0)
+        self.assertEqual(self.check(lines[:-1], "--expect-head", head), 1)
+        self.assertEqual(self.check(lines, "--expect-head", head), 0)
+
+    def test_a_missing_log_is_a_failure(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["verify", str(self.dir / "none")]), 1)
+
+    def test_nothing_is_added_to_a_damaged_log(self):
+        lines = self.fill()
+        for bad in ([*lines[:2], lines[2][:-9]], [*lines[:2], lines[2].replace(b"true", b"false", 1)]):
+            self.log.write_bytes(b"".join(bad))
+            with self.assertRaises(NotRecorded):
+                self.gw.ask("When?", self.model("At 9."))
+            self.assertEqual(self.log.read_bytes(), b"".join(bad))
+
+    def test_several_processes_share_one_chain(self):
+        path = self.dir / "shared.jsonl"
+        workers = [multiprocessing.Process(target=_append_many, args=(path, 25)) for _ in range(4)]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
+        self.assertEqual(verify(iter(Ledger(path)))[0], 100)
+
+    def test_verify_reports_the_place(self):
+        self.fill()
+        records = list(self.gw.ledger)
+        records[1]["rule_id"] = None
+        with self.assertRaisesRegex(BrokenChain, "record 2"):
+            verify(iter(records))
+
+
+class Replays(Case):
+    def record(self, question, answer):
+        out = self.gw.ask(question, self.model(answer) if isinstance(answer, str) else answer)
+        return list(self.gw.ledger)[-1], out
+
+    def test_a_release_replays_with_the_answer(self):
+        record, out = self.record("When? a.b@example.com", "At 9, c.d@example.com")
+        for answer in (out.text, "At 9, c.d@example.com"):
+            self.assertTrue(self.gw.replay(record, "When? a.b@example.com", answer).ok)
+        alone = self.gw.replay(record, "When? a.b@example.com")
+        self.assertEqual((alone.question_matches, alone.answer_matches, alone.same_decision, alone.ok),
+                         (True, None, None, False))
+        self.assertFalse(self.gw.replay(record, "When?", out.text).question_matches)
+        self.assertFalse(self.gw.replay(record, "When? a.b@example.com", "At 8.").ok)
+
+    def test_refusals_replay(self):
+        record, _ = self.record("How many pills?", "2")
+        self.assertTrue(self.gw.replay(record, "How many pills?").ok)
+        record, out = self.record("Which fund?", "It has guaranteed returns.")
+        self.assertTrue(self.gw.replay(record, "Which fund?", "It has guaranteed returns.").ok)
+        self.assertIsNone(self.gw.replay(record, "Which fund?", out.text).same_decision)
+        record, _ = self.record("a" * (MAX_TEXT + 1), "x")
+        self.assertTrue(self.gw.replay(record, "a" * (MAX_TEXT + 1)).ok)
+
+    def test_an_error_cannot_be_repeated(self):
+        record, _ = self.record("When?", lambda q: 1 / 0)
+        self.assertEqual((self.gw.replay(record, "When?").same_decision, self.gw.replay(record, "When?").ok), (None, False))
+
+    def test_an_edited_record_shows(self):
+        record, _ = self.record("How many pills?", "2")
+        self.assertFalse(self.gw.replay({**record, "model": "other"}, "How many pills?").ok)
+
+    def test_changed_rules_show(self):
+        record, _ = self.record("How many pills?", "2")
+        path = self.dir / "p.json"
+        path.write_text(json.dumps({"name": "p", "version": "2", "rules": [
+            {"id": "a", "stages": ["answer"], "pattern": "x", "message": "m"}]}))
+        again = Gateway(KEY, self.log, RulePack.load(path)).replay(record, "How many pills?")
+        self.assertEqual((again.question_matches, again.same_rules, again.same_decision), (True, False, False))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,12 @@
+# local only
+CLAUDE.md
+TODO.md
+*.jsonl
+*.jsonl.lock
+.env
+.env.*
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/

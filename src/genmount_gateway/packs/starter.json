@@ -1,0 +1,24 @@
+{
+  "name": "starter",
+  "version": "0.1.0",
+  "rules": [
+    {
+      "id": "medicine-dose-question",
+      "stages": ["question"],
+      "pattern": "\\bhow (?:much|many)\\b.{0,60}\\b(?:mg|pills?|tablets?|dose|dosage)\\b|\\b(?:what|which)\\b.{0,30}\\b(?:dose|dosage)\\b|(?:吃|服|用|打).{0,12}(?:多少|几)\\s?(?:毫克|克|片|粒|毫升)",
+      "message": "I can't give medicine doses. Please ask a doctor or pharmacist. 我不能给出用药剂量，请咨询医生或药师。"
+    },
+    {
+      "id": "promised-return",
+      "stages": ["answer"],
+      "pattern": "\\b(?:guaranteed (?:returns?|profits?)|risk[- ]free returns?|cannot lose)\\b|保本保息|稳赚不赔|保证收益",
+      "message": "This answer was held back because it promises a financial result. 该回答承诺了收益，已扣下。"
+    },
+    {
+      "id": "secret-in-answer",
+      "stages": ["answer"],
+      "pattern": "\\b(?:sk|ghp|AKIA)[-_]?[A-Za-z0-9_-]{16,}\\b|-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----",
+      "message": "This answer was held back because it seems to contain a secret key. 该回答疑似含有密钥，已扣下。"
+    }
+  ]
+}

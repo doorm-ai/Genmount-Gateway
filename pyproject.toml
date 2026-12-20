@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "genmount-gateway"
+version = "0.1.0"
+description = "Governance around a language model: rules that decide, fingerprints instead of text, and a record you can check."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "DOORM AI PTE. LTD.", email = "service@doorm.ai" }]
+dependencies = []
+
+[project.urls]
+Homepage = "https://genmount.com/en/gateway"
+Source = "https://github.com/doorm-ai/Genmount-Gateway"
+Paper = "https://doi.org/10.5281/zenodo.25450967"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/genmount_gateway"]
