@@ -128,6 +128,23 @@ class Privacy(Case):
         for text in ("Compare 2019 2020 2021 2022", "Room 12, 2500 people", "1000 2000 3000 4100", "Open 9-17"):
             self.assertEqual(privacy.redact(text), (text, {}))
 
+    def test_a_luhn_card_like_number_is_hidden(self):
+        number = "4111111111111111"
+        self.assertTrue(privacy._luhn(number))
+        self.assertEqual(privacy.redact(number), ("[card]", {"card": 1}))
+
+    def test_a_neighbour_that_fails_luhn_stays(self):
+        number = "4111111111111112"
+        self.assertFalse(privacy._luhn(number))
+        self.assertEqual(privacy.redact(number), (number, {}))
+
+    def test_a_millisecond_timestamp_can_be_hidden(self):
+        # 13-digit Unix millisecond timestamp that currently passes Luhn
+        stamp = "1797778707976"
+        self.assertEqual(len(stamp), 13)
+        self.assertTrue(privacy._luhn(stamp))
+        self.assertEqual(privacy.redact(stamp), ("[card]", {"card": 1}))
+
     def test_no_text_is_written_anywhere(self):
         self.gw.ask("My secret plan, a.b@example.com", self.model("A quiet answer"))
         written = b"".join(p.read_bytes() for p in self.dir.iterdir())
