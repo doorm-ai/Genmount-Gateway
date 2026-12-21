@@ -70,10 +70,10 @@ PATTERNS: tuple[Pattern, ...] = (
     # first, so the digits inside a key are not taken for a card or a phone number
     Pattern("secret", re.compile(
         r"(?<![A-Za-z0-9])(?:"
-        r"(?i:sk)[-_](?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}"   # OpenAI, Anthropic, Stripe; real keys hold digits
-        r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}"      # GitHub
+        r"(?i:sk)[-_](?=[A-Za-z0-9_-]{0,200}\d)[A-Za-z0-9_-]{16,200}"   # OpenAI, Anthropic, Stripe; real keys hold digits
+        r"|gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_\w{20,255}"      # GitHub
         r"|AKIA[0-9A-Z]{16}"                                    # AWS access key id
-        r"|xox[abposr]-[A-Za-z0-9-]{10,}"                       # Slack
+        r"|xox[abposr]-[A-Za-z0-9-]{10,255}"                       # Slack
         r"|AIza[0-9A-Za-z_-]{35}"                               # Google
         r")(?![A-Za-z0-9])"
         r"|(?i:-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----)(?:.*?(?i:-----END [A-Z ]{0,30}PRIVATE KEY-----)|.*)",

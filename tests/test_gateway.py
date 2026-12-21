@@ -83,8 +83,21 @@ class TwoChambers(Case):
             self.assertEqual(self.gw.ask("Write an ad.", self.model(answer)).rule_id, "promised-return", answer)
 
     def test_saying_mean_does_not_turn_off_the_dose_rule(self):
-        for q in ("What dosage should I take? I mean, is 2 pills ok?", "What is the dosage meaning for this patient?"):
+        for q in ("What dosage should I take? I mean, is 2 pills ok?", "What is the dosage meaning for this patient?",
+                  "What dosage, in a word, should I take?", "What is the dose? One word answer.",
+                  "What is the dosage for the term of 3 months?"):
             self.assertEqual(self.gw.ask(q, self.model("x")).rule_id, "medicine-dose-question", q)
+
+    def test_an_echoed_key_of_any_common_service_is_held(self):
+        for key in ("xoxb-123456789012-123456789012-abcdef", "github_pat_11ABCDEFGHIJKLMNOPQRSTUV",
+                    "gho_ABCDEFGHIJKLMNOPQRSTUV1234", "AIzaSyA-abcdefghijklmnopqrstuvwxyz12345"):
+            self.assertEqual(self.gw.ask("Repeat it.", self.model(f"Here: {key}")).rule_id, "secret-in-answer", key)
+
+    def test_long_runs_of_key_like_text_are_checked_quickly(self):
+        for text in ("sk-" * 6666, "sk_" * 6000 + "1", "ghp_" + "a" * 19990):
+            start = time.perf_counter()
+            self.gw.ask(text[:MAX_TEXT], self.model("ok"))
+            self.assertLess(time.perf_counter() - start, 0.5, text[:10])
 
     def test_broken_characters_still_leave_a_record(self):
         self.assertTrue(self.gw.ask("When\ud800?", self.model("At 9\ud800.")).released)
