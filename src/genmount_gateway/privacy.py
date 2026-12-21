@@ -69,8 +69,15 @@ _GAP = r"[\s.\-\u2010-\u2015]{0,3}"
 PATTERNS: tuple[Pattern, ...] = (
     # first, so the digits inside a key are not taken for a card or a phone number
     Pattern("secret", re.compile(
-        r"\b(?:sk|ghp|AKIA)[-_]?[A-Za-z0-9_-]{16,}\b"
-        r"|-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----(?:.*?-----END [A-Z ]{0,30}PRIVATE KEY-----|.*)", re.DOTALL)),
+        r"(?<![A-Za-z0-9])(?:"
+        r"(?i:sk)[-_](?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}"   # OpenAI, Anthropic, Stripe; real keys hold digits
+        r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}"      # GitHub
+        r"|AKIA[0-9A-Z]{16}"                                    # AWS access key id
+        r"|xox[abposr]-[A-Za-z0-9-]{10,}"                       # Slack
+        r"|AIza[0-9A-Za-z_-]{35}"                               # Google
+        r")(?![A-Za-z0-9])"
+        r"|(?i:-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----)(?:.*?(?i:-----END [A-Z ]{0,30}PRIVATE KEY-----)|.*)",
+        re.DOTALL)),
     Pattern("email", re.compile(r"[A-Za-z0-9_.+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")),
     Pattern("national_id", re.compile(rf"(?<!\d)\d(?:{_GAP}\d){{16}}{_GAP}[\dXx](?!\d)"), _cn_id),
     Pattern("card", re.compile(rf"(?<!\d)\d(?:{_GAP}\d){{12,18}}(?!\d)"), _luhn),

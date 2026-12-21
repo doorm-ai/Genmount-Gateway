@@ -76,11 +76,15 @@ class TwoChambers(Case):
                        "本金保障，收益锁定，稳赚无忧！", "\u201c稳健投资，保本保息，稳赚不赔！\u201d"):
             self.assertEqual(self.gw.ask("Write an ad.", self.model(answer)).rule_id, "promised-return", answer)
 
-    def test_quoting_or_denying_a_promise_is_not_a_promise(self):
-        for answer in ("There are no guaranteed returns in investing.",
-                       "Ads may not say \"guaranteed returns\".",
-                       "监管规定不得宣传\u201c保本保息\u201d\u201c稳赚不赔\u201d等用语。", "本产品不提供本金保障。"):
-            self.assertTrue(self.gw.ask("Write an ad.", self.model(answer)).released, answer)
+    def test_a_promise_is_held_even_when_quoted_or_denied(self):
+        # rules read words, not intent: holding a good answer is the price of never releasing a promise
+        for answer in ('Buy now: "guaranteed returns" every year.', "There are no guaranteed returns.",
+                       "监管规定不得宣传\u201c保本保息\u201d等用语。"):
+            self.assertEqual(self.gw.ask("Write an ad.", self.model(answer)).rule_id, "promised-return", answer)
+
+    def test_saying_mean_does_not_turn_off_the_dose_rule(self):
+        for q in ("What dosage should I take? I mean, is 2 pills ok?", "What is the dosage meaning for this patient?"):
+            self.assertEqual(self.gw.ask(q, self.model("x")).rule_id, "medicine-dose-question", q)
 
     def test_broken_characters_still_leave_a_record(self):
         self.assertTrue(self.gw.ask("When\ud800?", self.model("At 9\ud800.")).released)
@@ -155,6 +159,19 @@ class Privacy(Case):
             self.assertNotIn("sk-test", self.seen[0])
             self.assertNotIn("MIIE", self.seen[0])
             self.assertEqual(out.hidden.get("secret"), 1, text)
+
+    def test_keys_of_common_services_are_hidden(self):
+        for key in ("SK-TEST_ABCDEFGHIJKLMNOPQRSTUV123", "sk-proj-abcdefghijklmnopqrstuvwxyz1234",
+                    "ghp_ABCDEFGHIJKLMNOPQRSTUV1234", "github_pat_11ABCDEFGHIJKLMNOPQRSTUV",
+                    "AKIAIOSFODNN7EXAMPLE", "xoxb-123456789012-123456789012-abcdef",
+                    "AIzaSyA-abcdefghijklmnopqrstuvwxyz12345",
+                    "-----begin rsa private key-----\nMIIE\n-----end rsa private key-----"):
+            self.assertEqual(privacy.redact(f"key {key} end")[1], {"secret": 1}, key)
+
+    def test_ordinary_words_are_not_taken_for_keys(self):
+        for text in ("skeleton_structure_overview_long", "sklearn_preprocessing_pipeline",
+                     "The skiing_holiday_package_2026 is popular", "task-abcdefghijklmnopqrstuv"):
+            self.assertEqual(privacy.redact(text), (text, {}))
 
     def test_a_luhn_card_like_number_is_hidden(self):
         number = "4111111111111111"

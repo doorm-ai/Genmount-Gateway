@@ -76,7 +76,7 @@ gateway = Gateway(key, "log.jsonl", RulePack.load("my-rules.json"))
 
 ## What it does not do
 
-- It does not make answers correct or a system safe. Rules are text patterns and will miss things, such as names, indirect questions and look-alike letters from other alphabets.
+- It does not make answers correct or a system safe. Rules are text patterns and will miss things, such as names, indirect questions and look-alike letters from other alphabets. They also hold some good answers that only mention a banned phrase, for example to warn against it.
 - It does not check sources. The [paper](https://doi.org/10.5281/zenodo.25450967) describes all 11 gates; this package covers only part of them.
 - It keeps no text on disk, but Python cannot promise that memory is wiped. Your model provider has its own rules on what it keeps.
 - It works on any function that takes and returns text. We have not yet published tests with particular models.
