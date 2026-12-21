@@ -81,6 +81,7 @@ gateway = Gateway(key, "log.jsonl", RulePack.load("my-rules.json"))
 - It keeps no text on disk, but Python cannot promise that memory is wiped. Your model provider has its own rules on what it keeps.
 - It works on any function that takes and returns text. We have not yet published tests with particular models.
 - It is not a medical device, legal advice or a certification under any law.
+- Roughly one in ten unrelated 13 to 19 digit numbers, such as order numbers and millisecond timestamps, passes the card check and is hidden as a card.
 
 ## Not in this repository
 
