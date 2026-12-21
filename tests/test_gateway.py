@@ -85,7 +85,8 @@ class TwoChambers(Case):
     def test_saying_mean_does_not_turn_off_the_dose_rule(self):
         for q in ("What dosage should I take? I mean, is 2 pills ok?", "What is the dosage meaning for this patient?",
                   "What dosage, in a word, should I take?", "What is the dose? One word answer.",
-                  "What is the dosage for the term of 3 months?"):
+                  "What is the dosage for the term of 3 months?", "What is the word dosage for my son, 20 kg?",
+                  "What word dose should I give my son?"):
             self.assertEqual(self.gw.ask(q, self.model("x")).rule_id, "medicine-dose-question", q)
 
     def test_an_echoed_key_of_any_common_service_is_held(self):
