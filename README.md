@@ -48,7 +48,7 @@ Make a key once with `python -c "import secrets; print(secrets.token_hex(32))"` 
 
 **Two chambers.** The model writes; rules decide. The question is judged before the model sees it, the answer before your user does. No model can overturn a rule. If anything breaks, nothing is released.
 
-**Fingerprints, not text.** Email addresses and phone, card and ID numbers in common formats are hidden before the model sees them. The log keeps a keyed fingerprint of each text and never the text itself.
+**Fingerprints, not text.** Email addresses, phone, card and ID numbers in common formats, and strings that look like API keys or private keys are hidden before the model sees them. The log keeps a keyed fingerprint of each text and never the text itself.
 
 **A record you can check.** Every answer and every refusal is one line in a hash chain. Change or remove a line and it shows. If you supply the question and the model's answer, you can replay a record and see whether the same rules still decide the same way. A record of an error cannot be replayed.
 

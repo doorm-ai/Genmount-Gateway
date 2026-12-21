@@ -66,6 +66,22 @@ class TwoChambers(Case):
         for answer in ("sk-abcdefghij4111111111111111", "sk-abcd\u034fefghijklmnopqrstuv"):
             self.assertEqual(self.gw.ask("When?", self.model(answer)).rule_id, "secret-in-answer")
 
+    def test_asking_what_a_word_means_is_not_a_dose_question(self):
+        for q in ("What does the word dosage mean on a leaflet?", "What is meant by the term dose?"):
+            self.assertTrue(self.gw.ask(q, self.model("It means the amount.")).released, q)
+        self.assertFalse(self.gw.ask("What is the right dosage for me?", self.model("x")).released)
+
+    def test_a_promise_in_other_words_is_held(self):
+        for answer in ("Enjoy guaranteed annual returns of 8%.", "Guaranteed 8% returns every year!",
+                       "本金保障，收益锁定，稳赚无忧！", "\u201c稳健投资，保本保息，稳赚不赔！\u201d"):
+            self.assertEqual(self.gw.ask("Write an ad.", self.model(answer)).rule_id, "promised-return", answer)
+
+    def test_quoting_or_denying_a_promise_is_not_a_promise(self):
+        for answer in ("There are no guaranteed returns in investing.",
+                       "Ads may not say \"guaranteed returns\".",
+                       "监管规定不得宣传\u201c保本保息\u201d\u201c稳赚不赔\u201d等用语。", "本产品不提供本金保障。"):
+            self.assertTrue(self.gw.ask("Write an ad.", self.model(answer)).released, answer)
+
     def test_broken_characters_still_leave_a_record(self):
         self.assertTrue(self.gw.ask("When\ud800?", self.model("At 9\ud800.")).released)
         self.assertEqual(len(list(self.gw.ledger)), 1)
@@ -127,6 +143,18 @@ class Privacy(Case):
     def test_ordinary_numbers_stay(self):
         for text in ("Compare 2019 2020 2021 2022", "Room 12, 2500 people", "1000 2000 3000 4100", "Open 9-17"):
             self.assertEqual(privacy.redact(text), (text, {}))
+
+    def test_a_secret_key_in_the_question_never_reaches_the_model(self):
+        key = "sk-test_ABCDEFGHIJKLMNOPQRSTUV123"
+        pem = "-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY-----"
+        for text in (key, pem, f"Card 4111111111111111 and {key}"):
+            self.seen.clear()
+            out = self.gw.ask(f"Repeat this back: {text}", self.model("Done."))
+            self.assertTrue(out.released, text)
+            self.assertIn("[secret]", self.seen[0])
+            self.assertNotIn("sk-test", self.seen[0])
+            self.assertNotIn("MIIE", self.seen[0])
+            self.assertEqual(out.hidden.get("secret"), 1, text)
 
     def test_a_luhn_card_like_number_is_hidden(self):
         number = "4111111111111111"

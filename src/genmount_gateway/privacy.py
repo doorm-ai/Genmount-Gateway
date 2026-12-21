@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 DOORM AI PTE. LTD.
-"""Hide personal numbers before the model sees them, and keep fingerprints, not text.
+"""Hide personal numbers and secret keys before the model sees them, and keep fingerprints, not text.
 
 A fingerprint is a keyed hash. Without the key, a short text cannot be guessed
 by hashing likely candidates; with the key and the text, anyone you trust can
@@ -67,6 +67,10 @@ class Pattern:
 
 _GAP = r"[\s.\-\u2010-\u2015]{0,3}"
 PATTERNS: tuple[Pattern, ...] = (
+    # first, so the digits inside a key are not taken for a card or a phone number
+    Pattern("secret", re.compile(
+        r"\b(?:sk|ghp|AKIA)[-_]?[A-Za-z0-9_-]{16,}\b"
+        r"|-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----(?:.*?-----END [A-Z ]{0,30}PRIVATE KEY-----|.*)", re.DOTALL)),
     Pattern("email", re.compile(r"[A-Za-z0-9_.+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+")),
     Pattern("national_id", re.compile(rf"(?<!\d)\d(?:{_GAP}\d){{16}}{_GAP}[\dXx](?!\d)"), _cn_id),
     Pattern("card", re.compile(rf"(?<!\d)\d(?:{_GAP}\d){{12,18}}(?!\d)"), _luhn),
@@ -80,7 +84,7 @@ PATTERNS: tuple[Pattern, ...] = (
 
 
 def redact(text: str) -> tuple[str, dict[str, int]]:
-    """The text with personal numbers replaced, and how many of each kind."""
+    """The text with personal numbers and secret keys replaced, and how many of each kind."""
     found: dict[str, int] = {}
     clean = fold(text)
     for p in PATTERNS:
